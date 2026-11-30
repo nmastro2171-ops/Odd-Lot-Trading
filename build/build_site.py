@@ -54,6 +54,35 @@ for r in rows:
     if slug in used: slug = f"{slug}-{r['id'][-4:]}"
     used.add(slug); r['slug'] = slug; r['headline'] = head
 
+# ---- Collector's Guides: general articles written as build/articles/<slug>.md
+# Front matter (between --- lines): title, date (YYYY-MM-DD), description, image, imageAlt, imageCredit, draft
+GUIDE = "Collector's Guides"
+ART_DIR = os.path.join(os.path.dirname(__file__), 'articles')
+articles = []
+for fn in sorted(os.listdir(ART_DIR)) if os.path.isdir(ART_DIR) else []:
+    if not fn.endswith('.md'): continue
+    txt = open(os.path.join(ART_DIR, fn), encoding='utf-8').read()
+    m = re.match(r'^---\s*\n(.*?)\n---\s*\n(.*)$', txt, re.S)
+    if not m: continue
+    meta = {}
+    for ln in m.group(1).splitlines():
+        if ':' in ln:
+            k, v = ln.split(':', 1); v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'': v = v[1:-1].replace('\\"', '"')
+            meta[k.strip()] = v
+    if meta.get('draft', '').lower() == 'true' or not meta.get('title'): continue
+    import markdown  # pip install markdown
+    body_html = markdown.markdown(m.group(2), extensions=['extra', 'sane_lists'])
+    body_html = re.sub(r'<a href="(https?://(?!oddlottrading\.com)[^"]+)"', r'<a href="\1" target="_blank" rel="noopener"', body_html)
+    text = re.sub(r'<[^>]+>', ' ', body_html)
+    slug = fn[:-3]
+    if slug in used: slug = slug + '-guide'
+    used.add(slug)
+    articles.append(dict(slug=slug, title=meta['title'], date=meta.get('date', PUB_DATE), desc=meta.get('description', ''),
+                         image=meta.get('image', ''), imageAlt=meta.get('imageAlt', ''), credit=meta.get('imageCredit', ''),
+                         html=body_html, minutes=max(2, round(len(text.split()) / 230))))
+articles.sort(key=lambda a: a['date'], reverse=True)
+
 # ---- listings.js (shop snapshot)
 os.makedirs(f"{SITE}/js", exist_ok=True)
 snap = [{k: r[k] for k in ('id','title','price','condition','shipping','category','year','image','url','slug')} for r in rows]
@@ -218,6 +247,46 @@ for idx, r in enumerate(rows):
     os.makedirs(d, exist_ok=True)
     open(f"{d}/index.html", 'w', encoding='utf-8').write(post_page(r, idx))
 
+from datetime import date as _date
+def _fmt(d):
+    try: return _date.fromisoformat(d).strftime('%B %-d, %Y')
+    except Exception: return d
+
+def article_page(a):
+    prefix = "../../"
+    canonical = f"{DOMAIN}/blog/{a['slug']}/"
+    img = a['image']
+    if img and img.startswith('/'): img = DOMAIN + img
+    ld = {"@context": "https://schema.org", "@type": "BlogPosting", "headline": a['title'], "description": a['desc'],
+          "datePublished": a['date'], "mainEntityOfPage": canonical, **({"image": img} if img else {}),
+          "author": {"@type": "Organization", "name": "Odd Lot Trading Co."},
+          "publisher": {"@type": "Organization", "name": "Odd Lot Trading Co.", "logo": {"@type": "ImageObject", "url": f"{DOMAIN}/assets/logo-round.jpg"}}}
+    extra = f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>\n'
+    others = [x for x in articles if x is not a][:3]
+    rel_html = ''.join(f"""<a class="rel" href="../{x['slug']}/index.html">{f'<img src="{esc(x["image"])}" alt="" loading="lazy" referrerpolicy="no-referrer">' if x['image'] else ''}<span>{esc(x['title'])}</span></a>""" for x in others)
+    fig = f"""<figure class="hero-img"><img src="{esc(a['image'])}" alt="{esc(a['imageAlt'])}" referrerpolicy="no-referrer">{f'<figcaption>{esc(a["credit"])}</figcaption>' if a['credit'] else ''}</figure>""" if a['image'] else ''
+    return head(f"{a['title']} | Odd Lot Trading Co. Blog", a['desc'], prefix, canonical, img or None, extra) + f"""
+<main class="post">
+  <div class="wrap narrow">
+    <nav class="crumbs"><a href="../index.html">Blog</a> / <span>{GUIDE}</span></nav>
+    <h1>{esc(a['title'])}</h1>
+    <div class="post-meta">Odd Lot Trading Co. · <time datetime="{a['date']}">{_fmt(a['date'])}</time> · {a['minutes']} min read</div>
+    {fig}
+    <article class="prose">
+      {a['html']}
+      <h2>Shop the haul</h2>
+      <p>Cards, coins, currency, stock certificates and memorabilia, all with real photos of the actual item. <a href="{prefix}index.html#shop">Browse the shop</a> or visit our <a href="{STORE}" target="_blank" rel="noopener">eBay store</a>, and make us an offer.</p>
+    </article>
+    {f'<section class="related"><h2>More {GUIDE}</h2><div class="rel-grid">{rel_html}</div></section>' if rel_html else ''}
+  </div>
+</main>
+""" + foot(prefix) + "</body>\n</html>\n"
+
+for a in articles:
+    d = f"{SITE}/blog/{a['slug']}"
+    os.makedirs(d, exist_ok=True)
+    open(f"{d}/index.html", 'w', encoding='utf-8').write(article_page(a))
+
 # ---- blog index
 cats = ["Baseball Cards","Basketball Cards","Football Cards","Sealed Packs & Boxes","Comics","Coins & Currency","Stock Certificates","Memorabilia"]
 cards = []
@@ -231,10 +300,23 @@ for r in rows:
   <p>{esc(ex)}</p>
   <div class="bfoot"><b>{money(r['price'])}</b><a href="{r['slug']}/index.html">Read more &rarr;</a></div></div>
 </article>""")
+guide_cards = []
+for a in articles:
+    ex = a['desc'] if len(a['desc']) < 170 else a['desc'][:165].rsplit(' ', 1)[0] + '…'
+    guide_cards.append(f"""<article class="bcard" data-cat="{esc(GUIDE)}" data-hay="{esc((a['title']+' '+a['desc']+' guide').lower())}">
+  {f'<a class="bimg" href="{a["slug"]}/index.html"><img src="{esc(a["image"])}" alt="{esc(a["imageAlt"])}" loading="lazy" referrerpolicy="no-referrer"></a>' if a['image'] else ''}
+  <div class="bbody"><span class="tag-inline">Collector's Guide</span>
+  <h2><a href="{a['slug']}/index.html">{esc(a['title'])}</a></h2>
+  <p>{esc(ex)}</p>
+  <div class="bfoot"><b>{_fmt(a['date'])}</b><a href="{a['slug']}/index.html">Read more &rarr;</a></div></div>
+</article>""")
+cards = guide_cards + cards
 counts = defaultdict(int)
 for r in rows: counts[r['category']] += 1
-chips = '<button class="chip" type="button" data-cat="All" aria-pressed="true">All<span class="n">%d</span></button>' % len(rows) + ''.join(
-    f'<button class="chip" type="button" data-cat="{esc(c)}" aria-pressed="false">{esc(c)}<span class="n">{counts[c]}</span></button>' for c in cats if counts[c])
+counts[GUIDE] = len(articles)
+total = len(rows) + len(articles)
+chips = '<button class="chip" type="button" data-cat="All" aria-pressed="true">All<span class="n">%d</span></button>' % total + ''.join(
+    f'<button class="chip" type="button" data-cat="{esc(c)}" aria-pressed="false">{esc(c)}<span class="n">{counts[c]}</span></button>' for c in [GUIDE] + cats if counts[c])
 blog_index = head("The Odd Lot Blog | Stories Behind the Haul", "Stories, history and collecting notes behind every card, coin, comic and collectible in the Odd Lot Trading Co. shop.", "../", f"{DOMAIN}/blog/") + f"""
 <main class="bloglist">
   <div class="wrap">
@@ -244,7 +326,7 @@ blog_index = head("The Odd Lot Blog | Stories Behind the Haul", "Stories, histor
     </section>
     <div class="chips" id="chips" role="group" aria-label="Filter posts by category">{chips}</div>
     <div class="controls"><label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="q" placeholder="Search posts…" aria-label="Search posts"></label><span class="count" id="count" aria-live="polite">{len(rows)} posts</span></div>
+      <input type="search" id="q" placeholder="Search posts…" aria-label="Search posts"></label><span class="count" id="count" aria-live="polite">{total} posts</span></div>
     <div class="bgrid" id="bgrid">
 {chr(10).join(cards)}
     </div>
@@ -274,8 +356,8 @@ blog_index = head("The Odd Lot Blog | Stories Behind the Haul", "Stories, histor
 open(f"{SITE}/blog/index.html", 'w', encoding='utf-8').write(blog_index)
 
 # ---- sitemap + robots
-urls = [f"{DOMAIN}/", f"{DOMAIN}/blog/"] + [f"{DOMAIN}/blog/{r['slug']}/" for r in rows]
+urls = [f"{DOMAIN}/", f"{DOMAIN}/blog/"] + [f"{DOMAIN}/blog/{r['slug']}/" for r in rows] + [f"{DOMAIN}/blog/{a['slug']}/" for a in articles]
 open(f"{SITE}/sitemap.xml", 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
     ''.join(f"  <url><loc>{u}</loc><lastmod>{PUB_DATE}</lastmod></url>\n" for u in urls) + '</urlset>\n')
 open(f"{SITE}/robots.txt", 'w').write(f"User-agent: *\nAllow: /\nSitemap: {DOMAIN}/sitemap.xml\n")
-print("built", len(rows), "posts")
+print("built", len(rows), "item posts and", len(articles), "collector's guides")
