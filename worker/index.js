@@ -299,7 +299,10 @@ async function autoPostPage(env, id, url) {
 <title>${esc(post.headline)} | Odd Lot Trading Co. Blog</title><meta name="description" content="${esc(post.intro.slice(0, 155))}">
 <link rel="canonical" href="https://oddlottrading.com/blog/item-${id}/"><meta property="og:image" content="${esc(post.images[0] || "")}">
 <link rel="icon" href="/favicon.ico"><link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Oswald:wght@400;500;600&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/site.css"></head><body>
+<link rel="stylesheet" href="/assets/site.css"><!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-3KHQJ746SN"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-3KHQJ746SN');</script>
+</head><body>
 <header class="top"><div class="wrap"><a class="brand" href="/"><img src="/assets/logo-round.webp" alt="" width="42" height="42"><span>Odd Lot</span></a>
 <nav class="main"><a href="/#shop">Shop</a><a href="/blog/">Blog</a><a href="/#about">About</a><a class="btn btn-gold" href="${STORE}" target="_blank" rel="noopener">eBay Store</a></nav></div></header>
 <main class="post"><div class="wrap narrow">
